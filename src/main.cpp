@@ -8,6 +8,10 @@
 Adafruit_SSD1306 display = Adafruit_SSD1306(128, 64, &Wire);
 Adafruit_AHTX0 aht;
 
+static String version = "1.0.2";
+static char const *ssid = "MeteoStation";
+static char const *pass = "Pass12345";
+
 float _temperature, _humidity;
 int statusCode = 0;
 unsigned long savedMillis = 0;
@@ -16,42 +20,66 @@ int statusWork = 1;
 void setup() {
     Serial.begin(115200);
 
+    // display settings
+    display.setRotation(0);
+    display.setTextSize(1);
+    display.setTextColor(SSD1306_WHITE);
+    display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+
+    // start screen
+    display.clearDisplay();
+    display.setCursor(0,0);
+    display.print(String(ESP.getChipModel()) + "  ver. " + version);
+    display.setCursor(0,20);
+    display.print("Web Portal Mode...");
+    display.setCursor(0,40);
+    display.print("SSID: "); display.println(ssid);
+    display.print("PASS: "); display.println(pass);
+
+    display.display();
+    Serial.println("Start...");
+
     WiFiManager wm;
+    WiFi.persistent(true);
+    wm.setConfigPortalTimeout(2*60); // 2 minutes
+
     bool res;
-    res = wm.autoConnect("AutoConnectAP","password");
+    res = wm.autoConnect(ssid, pass);
     if(!res) {
         Serial.println("Failed to connect or hit timeout");
-        // ESP.restart();
+        display.clearDisplay();
+        display.setCursor(0,0);
+        display.print("Restarting... ");
+        display.display();
+        delay(3000);
+        ESP.restart();
     }
     else {
         //if you get here you have connected to the WiFi
         Serial.println("connected...yeey :)");
+        display.setCursor(0, 15);
+        display.print("Connect: OK");
     }
 
     Serial.println("128x64 OLED FeatherWing test");
-    display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
 
     Serial.println("OLED begun");
 
     display.display();
-    delay(3000);
+    delay(1000);
 
     // Clear the buffer.
     display.clearDisplay();
     display.display();
 
-    display.setRotation(0);
-    //display.setFont(&FreeSans9pt7b);
-    display.setTextSize(1);
-    display.setTextColor(SSD1306_WHITE);
 
-    display.setCursor(0,30);
+    display.setCursor(0,0);
     if (aht.begin()) {
         Serial.println("Found AHT20");
-        display.print("AHT20 - OK");
+        display.println("AHT20 - OK");
     } else {
         Serial.println("Didn't find AHT20");
-        display.print("AHT20 - ERR");
+        display.println("Didn't find AHT20");
     }
 
     display.display();
@@ -69,6 +97,16 @@ void sendDataToServer() {
     http.end();
 }
 
+void displayConnectStatus() {
+    display.setCursor(0,50);
+    if (WiFi.status() == WL_CONNECTED) {
+        display.print(WiFi.localIP());
+    } else {
+        display.print("Connection lost");
+        WiFi.reconnect();
+    }
+}
+
 void loop() {
     display.clearDisplay();
     sensors_event_t humidity, temp;
@@ -78,59 +116,24 @@ void loop() {
     _temperature = temp.temperature;
     _humidity = humidity.relative_humidity;
 
-    display.setCursor(0,5);
-    display.print("Meteo Station");
+    display.setCursor(0,0);
+    display.print("Meteo Station " + version);
     display.setCursor(0,20);
     display.print("Temp: "); display.print(_temperature); display.println(" C");
     display.setCursor(0,30);
     display.print("Hum:  "); display.print(_humidity); display.println(" %");
-    display.setCursor(0,50);
-    display.print(WiFi.localIP());
 
     display.setCursor(0,40);
     if (millis() - savedMillis >= 60000) {
-        sendDataToServer();
+        //sendDataToServer();
         savedMillis = millis();
         display.print("Send data. Code: " + String(statusCode));
     }
+
+    displayConnectStatus();
 
     yield();
     display.display();
     statusWork = 2;
     delay(1000);
 }
-
-/*void loop() {
-    byte error, address;
-    int nDevices;
-
-    Serial.println("Scanning...");
-
-    nDevices = 0;
-    for(address = 8; address < 127; address++ ){
-        Wire.beginTransmission(address);
-        error = Wire.endTransmission();
-
-        if (error == 0){
-            Serial.print("I2C device found at address 0x");
-            if (address<16)
-                Serial.print("0");
-            Serial.print(address,HEX);
-            Serial.println(" !");
-
-            nDevices++;
-        }
-        else if (error==4) {
-            Serial.print("Unknow error at address 0x");
-            if (address<16)
-                Serial.print("0");
-            Serial.println(address,HEX);
-        }
-    }
-    if (nDevices == 0)
-        Serial.println("No I2C devices found\n");
-    else
-        Serial.println("done\n");
-
-    delay(5000);
-}*/
