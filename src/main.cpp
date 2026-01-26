@@ -95,7 +95,8 @@ void setup() {
     }
 
     display.display();
-    delay(3000);
+    delay(2000);
+    enableLoopWDT();
 }
 
 void sendDataToServer() {
@@ -157,5 +158,5 @@ void loop() {
 
     yield();
     display.display();
-    delay(1000);
+    delay(900);
 }
