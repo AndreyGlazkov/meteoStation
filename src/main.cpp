@@ -10,12 +10,22 @@
 #define ADMIN_BTN 37
 #define BLINK_PIN 15
 
+#define DEBUG_MODE
+
+#ifdef DEBUG_MODE
+    #define debug(...) Serial.print(__VA_ARGS__)
+    #define debug_ln(...) Serial.println(__VA_ARGS__)
+#else
+    #define debug(...)
+    #define debug_ln(...)
+#endif
+
 Adafruit_SSD1306 display = Adafruit_SSD1306(128, 64, &Wire);
 Adafruit_AHTX0 aht;
 
-static String version = "1.0.2";
-static char const *ssid = "MeteoStation";
-static char const *pass = "Pass12345";
+const char *version = "1.0.2";
+const char *ssid = "MeteoStation";
+const char *pass = "Pass12345";
 
 enum StateWork {
     START,
@@ -59,19 +69,19 @@ void setup() {
         display.setCursor(0,0);
         display.print(String(ESP.getChipModel()) + "  ver. " + version);
         display.setCursor(0,20);
-        display.print("Web Portal Mode...");
+        display.print(F("Web Portal Mode..."));
         display.setCursor(0,40);
-        display.print("SSID: "); display.println(ssid);
-        display.print("PASS: "); display.println(pass);
+        display.print(F("SSID: ")); display.println(ssid);
+        display.print(F("PASS: ")); display.println(pass);
         display.display();
 
         boolean res = wm.autoConnect(ssid, pass);
         display.clearDisplay();
         display.setCursor(0,0);
         if(!res) {
-            display.print("Connect: Error");
+            display.print(F("Connect: Error"));
         } else {
-            display.print("Connect: OK");
+            display.print(F("Connect: OK"));
         }
     } else {
         wm.setEnableConfigPortal(false); // switch off portal
@@ -87,11 +97,11 @@ void setup() {
 
     display.setCursor(0,0);
     if (aht.begin()) {
-        Serial.println("Found AHT20");
-        display.println("AHT20 - OK");
+        debug_ln("Found AHT20");
+        display.println(F("AHT20 - OK"));
     } else {
-        Serial.println("Didn't find AHT20");
-        display.println("Didn't find AHT20");
+        debug_ln("Didn't find AHT20");
+        display.println(F("Didn't find AHT20"));
     }
 
     display.display();
@@ -101,12 +111,12 @@ void setup() {
 
 void sendDataToServer() {
     HTTPClient http;
-    Serial.println("HTTP client start");
-    http.begin("http://zarichna6k5.site/api/housePulse/index.php");
-    Serial.println("HTTP started");
+    debug_ln("HTTP client start");
+    http.begin(F("http://zarichna6k5.site/api/housePulse/index.php"));
+    debug_ln("HTTP started");
     String message = "{ \"t\": " + String(_temperature, 2) + ", \"h\": " + String(_humidity, 2) + ", \"status\": " + statusWork + " }";
     statusCode = http.POST(message);
-    Serial.println("HTTP POST request succeeded. Code: " + String(statusCode) + " Message: " + message);
+    debug_ln("HTTP POST request succeeded. Code: " + String(statusCode) + " Message: " + message);
     http.end();
 }
 
@@ -116,11 +126,11 @@ void sendData() {
         statusWork = CONNECT;
         display.print(WiFi.localIP());
         sendDataToServer();
-        Serial.print("IP: "); Serial.println(WiFi.localIP());
+        debug("IP: "); debug_ln(WiFi.localIP());
     } else {
         statusWork = DISCONNECT;
-        display.print("WiFi reconnect...");
-        Serial.println("WiFi reconnect...");
+        display.print(F("WiFi reconnect..."));
+        debug_ln("WiFi reconnect...");
         WiFi.reconnect();
     }
 }
@@ -128,7 +138,7 @@ void sendData() {
 void loop() {
     wm.process();
 
-    Serial.print("|");
+    debug("|");
     digitalWrite(BLINK_PIN, !digitalRead(BLINK_PIN));
 
     display.clearDisplay();
@@ -140,20 +150,20 @@ void loop() {
     _humidity = humidity.relative_humidity;
 
     display.setCursor(0,0);
-    display.print("Meteo Station " + version);
+    display.printf("Meteo Station %s", version);
     display.setCursor(0,20);
-    display.print("Temp: "); display.print(_temperature); display.println(" C");
+    display.printf("Temp: %f C", _temperature);
     display.setCursor(0,30);
-    display.print("Hum:  "); display.print(_humidity); display.println(" %");
+    display.printf("Hum: %f %%", _humidity);
 
     if (millis() - savedMillis >= 60000) {
         sendData();
         savedMillis = millis();
     } else {
         display.setCursor(0,45);
-        display.print("Send code: " + String(statusCode));
+        display.printf("Send code: %i", statusCode);
         display.setCursor(0,55);
-        display.print("Status: "); display.print(stateNames[statusWork]);
+        display.printf("Status: %s", stateNames[statusWork]);
     }
 
     yield();
