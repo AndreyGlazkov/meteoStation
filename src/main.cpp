@@ -1,16 +1,19 @@
+#include "secret.h"
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <Adafruit_AHTX0.h>
-#include <WiFiManager.h>
-#include <HTTPClient.h>
+//#include <WiFiManager.h>
+#include <WiFiClientSecure.h>
+#include <PubSubClient.h>
+#include <ArduinoJson.h>
 
 #define ENUM_STRING(name) #name
 
 #define ADMIN_BTN 37
 #define BLINK_PIN 15
 
-#define DEBUG_MODE
+//#define DEBUG_MODE
 
 #ifdef DEBUG_MODE
     #define debug(...) Serial.print(__VA_ARGS__)
@@ -23,46 +26,22 @@
 Adafruit_SSD1306 display = Adafruit_SSD1306(128, 64, &Wire);
 Adafruit_AHTX0 aht;
 
-const char *version = "1.0.2";
-const char *ssid = "MeteoStation";
-const char *pass = "Pass12345";
-
-enum StateWork {
-    START,
-    CONNECT,
-    DISCONNECT,
-};
-
-const char* stateNames[] = {
-    ENUM_STRING(START),
-    ENUM_STRING(CONNECT),
-    ENUM_STRING(DISCONNECT)
-  };
-
+constexpr char version[] = "1.1.0";
+const char topic[] = "flat/meteo";
 
 float _temperature, _humidity;
-int statusCode = 0;
+bool published = false;
 unsigned long savedMillis = 0;
-StateWork statusWork = START;
 
-WiFiManager wm;
+WiFiClientSecure secClient = WiFiClientSecure();
+PubSubClient client(secClient);
 
-void setup() {
-    Serial.begin(115200);
-    pinMode(ADMIN_BTN, INPUT_PULLUP);
-    pinMode(BLINK_PIN, OUTPUT);
+//WiFiManager wm;
 
-    // display settings
-    display.setRotation(0);
-    display.setTextSize(1);
-    display.setTextColor(SSD1306_WHITE);
-    display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
-
-    WiFi.persistent(true);
-    WiFi.mode(WIFI_STA);
-    WiFi.setSleep(false);
-
+/*void connectToWiFi() {
+    debug_ln("Connecting to WiFi");
     if (digitalRead(ADMIN_BTN) == LOW) {
+        debug_ln("Switch on portal");
         wm.setEnableConfigPortal(true); // switch on portal
         // web portal screen
         display.clearDisplay();
@@ -71,29 +50,97 @@ void setup() {
         display.setCursor(0,20);
         display.print(F("Web Portal Mode..."));
         display.setCursor(0,40);
-        display.print(F("SSID: ")); display.println(ssid);
-        display.print(F("PASS: ")); display.println(pass);
+        display.print(F("SSID: ")); display.println(WIFI_SSID);
+        display.print(F("PASS: ")); display.println(WIFI_PASSWORD);
         display.display();
 
-        boolean res = wm.autoConnect(ssid, pass);
+        boolean res = wm.autoConnect(WIFI_SSID, WIFI_PASSWORD);
         display.clearDisplay();
         display.setCursor(0,0);
         if(!res) {
+            debug_ln("Connect error");
             display.print(F("Connect: Error"));
         } else {
+            debug_ln("Connected");
             display.print(F("Connect: OK"));
         }
     } else {
         wm.setEnableConfigPortal(false); // switch off portal
         WiFi.begin();
     }
-
-    display.display();
-    delay(1000);
-
-    // Clear the buffer.
+}*/
+void connectToWiFi() {
+    debug_ln("Connecting to WiFi");
     display.clearDisplay();
+    display.setCursor(0,0);
+    display.println("Connecting to WiFi");
+    display.println(WiFi.localIP());
+    display.println(WIFI_SSID);
+    display.println(WIFI_PASSWORD);
     display.display();
+    WiFi.persistent(true);
+
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    while (WiFi.status() != WL_CONNECTED) {
+        debug("WiFi status: "); debug_ln(WiFi.status());
+        delay(500);
+    }
+}
+
+void connectToAWS() {
+    secClient.setCACert(AWS_CERT_CA);
+    secClient.setCertificate(AWS_CERT_PUBLIC);
+    secClient.setPrivateKey(AWS_CERT_PRIVATE);
+
+    client.setServer(AWS_IOT_ENDPOINT, 8883);
+    debug("Connecting to AWS ");
+    while (!client.connect(THING_NAME)) {
+        debug(".");
+        delay(250);
+    }
+
+    debug_ln("");
+    if (!client.connected()) {
+        debug_ln("Connecting to AWS failed");
+    } else {
+        debug_ln("Connected to AWS");
+    }
+}
+
+void publishData() {
+    if (!client.connected()) {
+        debug_ln("Connecting to AWS failed");
+        connectToAWS();
+    }
+    debug_ln("");
+    debug_ln("Publishing data");
+    JsonDocument doc;
+    doc["temperature"] = _temperature;
+    doc["humidity"] = _humidity;
+    //doc["status"] = statusWork;
+    char buffer[150];
+    serializeJsonPretty(doc, buffer, sizeof(buffer));
+    published = client.publish(topic, buffer);
+    debug_ln("Published: " + String(published));
+    debug_ln("Payload: " + String(buffer));
+}
+
+void setup() {
+    Serial.begin(115200);
+    pinMode(ADMIN_BTN, INPUT_PULLUP);
+    pinMode(BLINK_PIN, OUTPUT);
+    delay(2000);
+    debug_ln("Start " + String(ESP.getChipModel()));
+
+    // display settings
+    display.setRotation(0);
+    display.setTextSize(1);
+    display.setTextColor(SSD1306_WHITE);
+    display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+
+    connectToWiFi();
+    connectToAWS();
 
     display.setCursor(0,0);
     if (aht.begin()) {
@@ -109,26 +156,12 @@ void setup() {
     enableLoopWDT();
 }
 
-void sendDataToServer() {
-    HTTPClient http;
-    debug_ln("HTTP client start");
-    http.begin(F("http://zarichna6k5.site/api/housePulse/index.php"));
-    debug_ln("HTTP started");
-    String message = "{ \"t\": " + String(_temperature, 2) + ", \"h\": " + String(_humidity, 2) + ", \"status\": " + statusWork + " }";
-    statusCode = http.POST(message);
-    debug_ln("HTTP POST request succeeded. Code: " + String(statusCode) + " Message: " + message);
-    http.end();
-}
-
 void sendData() {
     display.setCursor(0,50);
     if (WiFi.status() == WL_CONNECTED) {
-        statusWork = CONNECT;
         display.print(WiFi.localIP());
-        sendDataToServer();
-        debug("IP: "); debug_ln(WiFi.localIP());
+        publishData();
     } else {
-        statusWork = DISCONNECT;
         display.print(F("WiFi reconnect..."));
         debug_ln("WiFi reconnect...");
         WiFi.reconnect();
@@ -136,9 +169,9 @@ void sendData() {
 }
 
 void loop() {
-    wm.process();
+    //wm.process();
 
-    debug("|");
+    debug("x");
     digitalWrite(BLINK_PIN, !digitalRead(BLINK_PIN));
 
     display.clearDisplay();
@@ -152,18 +185,20 @@ void loop() {
     display.setCursor(0,0);
     display.printf("Meteo Station %s", version);
     display.setCursor(0,20);
-    display.printf("Temp: %f C", _temperature);
+    display.printf("Temp: %.2f C", _temperature);
     display.setCursor(0,30);
-    display.printf("Hum: %f %%", _humidity);
+    display.printf("Hum: %.2f %%", _humidity);
 
-    if (millis() - savedMillis >= 60000) {
+    if (millis() - savedMillis >= 5*60*1000) {
         sendData();
         savedMillis = millis();
     } else {
-        display.setCursor(0,45);
-        display.printf("Send code: %i", statusCode);
         display.setCursor(0,55);
-        display.printf("Status: %s", stateNames[statusWork]);
+        if (published) {
+            display.println(F("Published"));
+        } else {
+            display.println(F("Not Published"));
+        }
     }
 
     yield();
