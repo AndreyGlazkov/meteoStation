@@ -8,8 +8,6 @@
 #define THING_NAME "flatMeteoStation"
 #include <pgmspace.h>
 
-const char WIFI_SSID[] = "4G-UFI-KS";
-const char WIFI_PASSWORD[] = "Metric1234";
 const char AWS_IOT_ENDPOINT[] = "a3qlrcavgmj00y-ats.iot.eu-central-1.amazonaws.com";
 
 static const char AWS_CERT_CA[] PROGMEM = R"EOF(

@@ -3,7 +3,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <Adafruit_AHTX0.h>
-//#include <WiFiManager.h>
+#include <WiFiManager.h>
 #include <WiFiClientSecure.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
@@ -13,7 +13,7 @@
 #define ADMIN_BTN 37
 #define BLINK_PIN 15
 
-//#define DEBUG_MODE
+#define DEBUG_MODE
 
 #ifdef DEBUG_MODE
     #define debug(...) Serial.print(__VA_ARGS__)
@@ -33,58 +33,43 @@ float _temperature, _humidity;
 bool published = false;
 unsigned long savedMillis = 0;
 
+WiFiManager wm;
 WiFiClientSecure secClient = WiFiClientSecure();
 PubSubClient client(secClient);
 
-//WiFiManager wm;
+void configModeCallback (WiFiManager *myWiFiManager) {
+    debug_ln("Entered config mode");
+    debug_ln(WiFi.softAPIP());
+    debug_ln(myWiFiManager->getConfigPortalSSID());
+    display.clearDisplay();
+    display.setCursor(0, 0);
+    display.println(" -== Config mode ==-");
+    display.println("");
+    String host = WiFi.softAPIP().toString();
+    display.printf("Host: %s", host.c_str());
+    display.display();
+}
 
-/*void connectToWiFi() {
-    debug_ln("Connecting to WiFi");
-    if (digitalRead(ADMIN_BTN) == LOW) {
-        debug_ln("Switch on portal");
-        wm.setEnableConfigPortal(true); // switch on portal
-        // web portal screen
-        display.clearDisplay();
-        display.setCursor(0,0);
-        display.print(String(ESP.getChipModel()) + "  ver. " + version);
-        display.setCursor(0,20);
-        display.print(F("Web Portal Mode..."));
-        display.setCursor(0,40);
-        display.print(F("SSID: ")); display.println(WIFI_SSID);
-        display.print(F("PASS: ")); display.println(WIFI_PASSWORD);
-        display.display();
-
-        boolean res = wm.autoConnect(WIFI_SSID, WIFI_PASSWORD);
-        display.clearDisplay();
-        display.setCursor(0,0);
-        if(!res) {
-            debug_ln("Connect error");
-            display.print(F("Connect: Error"));
-        } else {
-            debug_ln("Connected");
-            display.print(F("Connect: OK"));
-        }
-    } else {
-        wm.setEnableConfigPortal(false); // switch off portal
-        WiFi.begin();
-    }
-}*/
 void connectToWiFi() {
     debug_ln("Connecting to WiFi");
     display.clearDisplay();
     display.setCursor(0,0);
-    display.println("Connecting to WiFi");
-    display.println(WiFi.localIP());
-    display.println(WIFI_SSID);
-    display.println(WIFI_PASSWORD);
+    display.println("Preparing Wi-Fi...");
     display.display();
-    WiFi.persistent(true);
 
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-    while (WiFi.status() != WL_CONNECTED) {
-        debug("WiFi status: "); debug_ln(WiFi.status());
-        delay(500);
+    wm.setAPCallback(configModeCallback);
+    wm.setConfigPortalTimeout(30);
+
+    if(!wm.autoConnect("ESP32","12345678")) {
+        debug_ln("Failed to connect or hit timeout");
+        display.println("Failed to connect to WiFi");
+        WiFi.reconnect();
+        ESP.restart();
+    }
+    else {
+        //if you get here you have connected to the WiFi
+        debug_ln("connected...yeey :)");
+        display.println("connected...yeey :");
     }
 }
 
@@ -95,8 +80,13 @@ void connectToAWS() {
 
     client.setServer(AWS_IOT_ENDPOINT, 8883);
     debug("Connecting to AWS ");
+    display.clearDisplay();
+    display.setCursor(0, 40);
+    display.println("Connecting to AWS...");
+    display.display();
     while (!client.connect(THING_NAME)) {
         debug(".");
+        digitalWrite(BLINK_PIN, !digitalRead(BLINK_PIN));
         delay(250);
     }
 
@@ -169,7 +159,7 @@ void sendData() {
 }
 
 void loop() {
-    //wm.process();
+    wm.process();
 
     debug("x");
     digitalWrite(BLINK_PIN, !digitalRead(BLINK_PIN));
